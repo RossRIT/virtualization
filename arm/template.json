@@ -34,6 +34,10 @@
             "defaultValue": "WEB2-ip",
             "type": "String"
         },
+        "publicIPAddresses_LB_ip_name": {
+            "defaultValue": "LB-Frontend-ip",
+            "type": "String"
+        },
         "sshPublicKey": {
             "defaultValue": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDZ6TKWMB1f9nyVoJPYLTo1HXC5M/bZnrEIOHnZdPq5nJUUt1Kux1vGkK5bPsnqeI8U40lv+5bqEqZYL5vhhiXi7xAo27cv6QthAzrqXCHrtNLoJeE872JB/OotJ5WcG/zo5YJfhT6uth1702jOKhJKELI8W4jZQQflhvMnQFv9e3ZiRNHyQmgz9sVaAVpIeh4VSJ9ya8bpNvBWFDqtL2odmzjzjnGmiljreeWePUIMF2bBKMsyFX2vg3x/wpRP7l666SnZrpvNnSaRkf4YqD5iBAObfCcDD4xi2cSg4i51HpEREnwCkDlEvwkeH7OlbzaLfFvek96fMNOvhAZ+rjDddlADo7ugoRBbTk4Zz0H8Zt2Wdav/iI3+i7t7dUp2CD3o9pgsVhe06U0LVQtx7mSC1oz4UfF1cdPtTvekCNqXapIcU6mXfSz/DzrXFDR5mhj9pqVZkTssxnmfR1dA2gprMbVnwA2qpQZgEGzdFOA7cdo7NlG9TqY+7mxY8LwANfk= generated-by-azure",
             "type": "String"
@@ -129,6 +133,90 @@
             "type": "Microsoft.Network/publicIPAddresses",
             "apiVersion": "2024-07-01",
             "name": "[parameters('publicIPAddresses_WEB2_ip_name')]",
+            "location": "westus2",
+            "sku": {
+                "name": "Standard",
+                "tier": "Regional"
+            },
+            "zones": [
+                "2"
+            ],
+            "properties": {
+                "publicIPAddressVersion": "IPv4",
+                "publicIPAllocationMethod": "Static",
+                "idleTimeoutInMinutes": 4,
+                "ipTags": [],
+                "ddosSettings": {
+                    "protectionMode": "VirtualNetworkInherited"
+                }
+            }
+        },
+        {
+            "type": "Microsoft.Network/loadBalancers",
+            "apiVersion": "2024-07-01",
+            "name": "LB-WEB",
+            "location": "westus2",
+            "dependsOn": [
+                "[resourceId('Microsoft.Network/publicIPAddresses', parameters('publicIPAddresses_LB_ip_name'))]"
+            ],
+            "sku": {
+                "name": "Standard"
+            },
+            "properties": {
+                "frontendIPConfigurations": [
+                    {
+                        "name": "LoadBalancerFrontEnd",
+                        "properties": {
+                            "publicIPAddress": {
+                                "id": "[resourceId('Microsoft.Network/publicIPAddresses', parameters('publicIPAddresses_LB_ip_name'))]"
+                            }
+                        }
+                    }
+                ],
+                "backendAddressPools": [
+                    {
+                        "name": "WebBackendPool"
+                    }
+                ],
+                "probes": [
+                    {
+                        "name": "HttpProbe80",
+                        "properties": {
+                            "protocol": "Http",
+                            "port": 80,
+                            "requestPath": "/",
+                            "intervalInSeconds": 5,
+                            "numberOfProbes": 2
+                        }
+                    }
+                ],
+                "loadBalancingRules": [
+                    {
+                        "name": "HTTPRule",
+                        "properties": {
+                            "protocol": "Tcp",
+                            "frontendPort": 80,
+                            "backendPort": 80,
+                            "idleTimeoutInMinutes": 4,
+                            "enableFloatingIP": false,
+                            "frontendIPConfiguration": {
+                                "id": "[concat(resourceId('Microsoft.Network/loadBalancers', 'LB-WEB'), '/frontendIPConfigurations/LoadBalancerFrontEnd')]"
+                            },
+                            "backendAddressPool": {
+                                "id": "[concat(resourceId('Microsoft.Network/loadBalancers', 'LB-WEB'), '/backendAddressPools/WebBackendPool')]"
+                            },
+                            "probe": {
+                                "id": "[concat(resourceId('Microsoft.Network/loadBalancers', 'LB-WEB'), '/probes/HttpProbe80')]"
+                            }
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "type": "Microsoft.Network/publicIPAddresses",
+            "apiVersion": "2024-07-01",
+            "name": "[parameters('publicIPAddresses_LB_ip_name')]",
             "location": "westus2",
             "sku": {
                 "name": "Standard",
@@ -475,7 +563,8 @@
             "dependsOn": [
                 "[resourceId('Microsoft.Network/publicIPAddresses', parameters('publicIPAddresses_WEB1_ip_name'))]",
                 "[resourceId('Microsoft.Network/virtualNetworks/subnets', parameters('virtualNetworks_NVET_LAB1_name'), 'SUBNET-WEB')]",
-                "[resourceId('Microsoft.Network/networkSecurityGroups', parameters('networkSecurityGroups_NSG_WEB_name'))]"
+                "[resourceId('Microsoft.Network/networkSecurityGroups', parameters('networkSecurityGroups_NSG_WEB_name'))]",
+                "[resourceId('Microsoft.Network/loadBalancers', 'LB-WEB')]"
             ],
             "kind": "Regular",
             "properties": {
@@ -495,6 +584,11 @@
                             "subnet": {
                                 "id": "[resourceId('Microsoft.Network/virtualNetworks/subnets', parameters('virtualNetworks_NVET_LAB1_name'), 'SUBNET-WEB')]"
                             },
+                            "loadBalancerBackendAddressPools": [
+                                {
+                                    "id": "[concat(resourceId('Microsoft.Network/loadBalancers', 'LB-WEB'), '/backendAddressPools/WebBackendPool')]"
+                                }
+                            ],
                             "primary": true,
                             "privateIPAddressVersion": "IPv4"
                         }
@@ -522,7 +616,8 @@
             "dependsOn": [
                 "[resourceId('Microsoft.Network/publicIPAddresses', parameters('publicIPAddresses_WEB2_ip_name'))]",
                 "[resourceId('Microsoft.Network/virtualNetworks/subnets', parameters('virtualNetworks_NVET_LAB1_name'), 'SUBNET-WEB')]",
-                "[resourceId('Microsoft.Network/networkSecurityGroups', parameters('networkSecurityGroups_NSG_WEB_name'))]"
+                "[resourceId('Microsoft.Network/networkSecurityGroups', parameters('networkSecurityGroups_NSG_WEB_name'))]",
+                "[resourceId('Microsoft.Network/loadBalancers', 'LB-WEB')]"
             ],
             "kind": "Regular",
             "properties": {
@@ -542,6 +637,11 @@
                             "subnet": {
                                 "id": "[resourceId('Microsoft.Network/virtualNetworks/subnets', parameters('virtualNetworks_NVET_LAB1_name'), 'SUBNET-WEB')]"
                             },
+                            "loadBalancerBackendAddressPools": [
+                                {
+                                    "id": "[concat(resourceId('Microsoft.Network/loadBalancers', 'LB-WEB'), '/backendAddressPools/WebBackendPool')]"
+                                }
+                            ],
                             "primary": true,
                             "privateIPAddressVersion": "IPv4"
                         }
